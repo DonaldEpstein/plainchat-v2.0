@@ -1,53 +1,113 @@
-# PlainChat — free AI chat, no sign-up
+# PlainChat
 
-A chat app that runs fully in the browser. It calls a public, keyless AI
-gateway (Kilo Gateway) directly from the page. No account, no API key, no
-server, and no payment. The gateway limits free models per visitor IP address.
+**Free AI chat with no account, no API key and no backend.**
 
-Chats are saved in the browser's localStorage. Each visitor has their own list
-and nothing is stored on a server.
+PlainChat is a browser-only chat app. The page calls free models on the public [Kilo Gateway](https://kilo.ai/docs/gateway) directly, and the build output is just static files.
 
-## Run it
+> **Before you type anything private:** messages and attachments are sent to third-party model providers, which may log them or use them for training. See [Privacy](#privacy).
+
+## Features
+
+- Streaming replies, with stop, regenerate and retry
+- A choice of free models
+- Image and text-file attachments
+- Markdown replies, including GitHub-flavoured tables and lists
+- Chat history saved in your browser and synced across tabs, with rename and delete
+- Plain-language error messages for rate limits and busy or missing models
+
+## Quick start
+
+You need [Bun](https://bun.sh), or a recent Node.js with npm.
 
 ```sh
-bun install
-bun run dev        # http://localhost:3000
-bun run build      # dist/ — static files, host anywhere
-bun run typecheck
+git clone https://github.com/DonaldEpstein/plainchat-v2.0.git
+cd plainchat-v2.0
+bun install          # or: npm install
+bun run dev          # http://localhost:3000
 ```
 
-## How it works
+No `.env` file or API key is needed.
 
-- `POST https://ai-gateway.kilo.ai/api/v1/chat/completions` with `stream: true`
-  and no `Authorization` header. The request format and streamed response are
-  the OpenAI chat format.
-- Only the `:free` / `-free` models are offered. Their limit is about 100–200
-  requests per hour per IP address, shared across all free models. The gateway
-  also rate-limits per upstream provider, so a model can return `429` while
-  another still answers.
-- The browser makes the call, so the limit belongs to the visitor's IP address,
-  not to one shared server IP.
+| Command | What it does |
+| --- | --- |
+| `bun run dev` | Start the development server |
+| `bun run build` | Build static files into `dist/` |
+| `bun run preview` | Serve the production build locally |
+| `bun run typecheck` | Check types without building |
 
-Limits of this setup:
+## Models
 
-- Limits are per IP address and can change without notice. Visitors behind one
-  shared network share a limit, and a VPN gives a visitor a new one.
-- Free routes may log prompts. The app says so under the composer.
-- If the gateway is down or the limit is hit, the app shows a message and a
-  "Try again" button.
+| Model | Best for |
+| --- | --- |
+| Solar Mini 4.5 (default) | Quick everyday questions |
+| Particle 1 | Messages with images |
+| Nemotron 3.5 Lightning | Harder reasoning, a little slower |
+| Flint 1.1 | General chat |
+| Beam 1.0 Contributor | Very long documents and chats |
 
-## Where things are
+Free models come and go. To see what the gateway currently offers, open <https://ai-gateway.kilo.ai/api/v1/models>, then edit `MODELS` in `src/shared/config.ts`.
 
-- `src/shared/config.ts`: name, system prompt, `MODELS` (picker list),
-  `DEFAULT_MODEL`, `API_URL`, context and length caps, suggestions.
-- `src/app/lib/ai.ts`: calls the gateway, reads the stream, and turns HTTP
-  errors into sentences a visitor can understand (`429` busy, `503` model busy,
-  `404` model gone, network down).
-- `src/app/lib/store.ts`: chats in localStorage, synced across tabs.
-- `src/app/lib/chat.ts`: the reply in flight (survives moving from `/` to
-  `/c/:id`); saves the reply when done, or the partial text when stopped.
-- `src/app/pages/Chat.tsx`: thread and composer. `components/Shell.tsx`:
-  sidebar, rename and delete. `components/Markdown.tsx` renders replies (no raw
-  HTML, links open in a new tab).
-- `src/styles.css`: design tokens and reply typography. Everything rounded is a
-  squircle via `corner-shape`; true circles use the `round` class.
+## Limits
+
+| Limit | Value |
+| --- | --- |
+| Gateway requests on free models | [200 per hour per IP address](https://kilo.ai/docs/gateway/usage-and-billing) |
+| History sent with each request | Last 20 messages |
+| Maximum reply length | 4,096 tokens |
+| Attachments per message | 4 |
+| Images | Resized to at most 1024 px on the longest side |
+| Text files | First 20,000 characters |
+
+- People on the same network share one rate limit.
+- Individual models can be busy even when you are under the limit. Try another one.
+- PDF and Word files are not supported.
+- A chat with a recent image needs a model that can read images.
+- Browser storage is limited, and images fill it quickly. Once it is full, new changes are not saved and are lost on reload.
+
+## Privacy
+
+- **Stored:** chats and attachments stay in your browser's `localStorage`. PlainChat has no server or database. Anyone using the same browser profile can read them.
+- **Sent:** each request includes your recent messages and their attachments. It goes to Kilo Gateway and on to the model's provider.
+- **Training and logging:** Beam 1.0 Contributor is offered on [terms that let Reflection use prompts and replies](https://vercel.com/ai-gateway/models/beam-contributor) to improve its models. NVIDIA's free endpoints are [for trial use only](https://kilo.ai/docs/gateway/models-and-providers).
+
+Do not send passwords, keys, `.env` files, or personal or confidential information.
+
+## Deploying
+
+```sh
+bun run build
+```
+
+Upload `dist/` to a static host, with two things to check:
+
+1. **Route fallback.** The app uses browser routing, so configure the host to serve `index.html` for unknown paths. Without this, reloading a `/c/:id` URL returns a 404.
+2. **Site root.** The default config expects to be served from `/`. To host under a subpath, set Vite's `base` and the router's `basename`.
+
+## Customising
+
+Most settings are in `src/shared/config.ts`: the app name, system prompt, models, limits and starter suggestions.
+
+The storage key (`plainchat.chats.v1`) is set separately in `src/app/lib/store.ts`.
+
+## Project layout
+
+```text
+src/
+├── shared/config.ts          Name, prompt, models, limits
+├── app/
+│   ├── lib/ai.ts             Gateway requests, streaming, errors
+│   ├── lib/attachments.ts    Image resizing and text-file reading
+│   ├── lib/chat.ts           The reply in progress
+│   ├── lib/store.ts          Chat history in localStorage
+│   ├── pages/Chat.tsx        Conversation view
+│   └── components/           Sidebar, composer, Markdown, model picker
+└── styles.css                Design tokens and typography
+```
+
+## Built with
+
+React, TypeScript, Vite, Tailwind CSS, React Router, Motion and react-markdown.
+
+## License
+
+[MIT](LICENSE) © 2026 Wesley Wong
